@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#fee500">
+<title>현장 카톡 업로더</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f6f3,#121314);--pa:light-dark(#fff,#1b1d1f);--ink:light-dark(#15171a,#ecedee);--mu:light-dark(#6b7076,#9aa0a6);--ln:light-dark(#e4e4df,#2b2e31);--ln2:light-dark(#cfd0ca,#3a3d41);--y:#fee500;--ok:#1f9d55;--bad:#d92d20}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Noto Sans KR",sans-serif}
+header{background:var(--y);color:#191600;padding:18px 16px 14px}
+header h1{margin:0;font-size:22px;letter-spacing:-.02em}header p{margin:2px 0 0;font-size:14px;opacity:.75}
+main{max-width:640px;margin:0 auto;padding:12px 14px 60px;display:grid;gap:12px}
+.card{background:var(--pa);border:1px solid var(--ln);border-radius:12px;padding:14px}
+.card h2{font-size:16px;margin:0 0 8px}
+.btn{height:46px;padding:0 16px;border-radius:10px;border:1px solid var(--ln2);background:var(--pa);color:var(--ink);font:inherit;font-weight:700;cursor:pointer}
+.btn.pri{background:#191600;color:var(--y);border-color:#191600}.btn.sm{height:36px;font-size:14px;padding:0 12px;font-weight:600}
+.btn:disabled{opacity:.45}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+label.f{display:flex;flex-direction:column;gap:3px;font-size:13px;color:var(--mu);flex:1 1 160px}
+label.f input,select{height:44px;border:1px solid var(--ln2);border-radius:8px;background:var(--pa);color:var(--ink);padding:0 10px;font-size:16px}
+.note{font-size:13px;color:var(--mu);margin:6px 0 0}
+.st{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--ln)}.st:first-child{border-top:0}
+.st i{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-weight:800;color:#fff;background:var(--mu)}
+.st.ok i{background:var(--ok)}.st.bad i{background:var(--bad)}.st.wait i{background:#b45309}.st.run i{background:#191600;color:var(--y)}
+.st b{display:block}.st small{color:var(--mu);font-size:13px;word-break:break-all}.st a{color:inherit}
+.big{font-size:18px;font-weight:800}
+.ask{border:2px solid var(--y)}
+.pill{display:inline-block;font-size:12px;border:1px solid var(--ln2);border-radius:99px;padding:0 8px;margin-left:6px}
+details summary{cursor:pointer;font-weight:700}
+.warn{color:var(--bad);font-weight:700}
+@media (prefers-reduced-motion:no-preference){.st.run i{animation:p 1s infinite alternate}@keyframes p{to{opacity:.5}}}
+</style>
+</head>
+<body>
+<header><h1>현장 카톡 업로더</h1><p>카톡 대화 내보내기 → 공유 → '현장 업로드'를 누르면 GitHub 비공개 저장소에 올라가요</p></header>
+<main>
+  <section class="card" id="now" aria-live="polite"><h2>지금 상태</h2><div id="queue"></div></section>
+  <section class="card ask" id="askBox" hidden></section>
+  <section class="card"><h2>파일 직접 고르기</h2>
+    <p class="note" style="margin-top:0">카톡에서 '내부 저장소에 저장'으로 받은 .txt가 있으면 여기서 골라도 돼요.</p>
+    <div class="row" style="margin-top:8px"><label class="btn" for="pick" style="display:inline-flex;align-items:center">.txt 고르기</label><input id="pick" type="file" accept=".txt,text/plain" multiple hidden>
+      <button class="btn" id="retry">못 올린 것 다시 보내기</button><button class="btn" id="install" hidden>홈 화면에 설치</button></div>
+  </section>
+  <section class="card"><h2>최근 올린 기록</h2><div id="hist"><p class="note">아직 없어요.</p></div></section>
+  <section class="card"><details id="setD"><summary>GitHub 연결 설정</summary>
+    <div class="row" style="margin-top:10px">
+      <label class="f">계정(owner)<input id="owner" autocomplete="off" placeholder="klove701-creator"></label>
+      <label class="f">저장소(repo)<input id="repo" autocomplete="off" placeholder="kakao-backup"></label>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label class="f">토큰 (Fine-grained, 이 저장소 Contents 읽기·쓰기만)<input id="token" type="password" autocomplete="off" placeholder="github_pat_…"></label>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label class="f">저장 폴더<input id="prefix" value="kakao"></label>
+      <label class="f">브랜치 (비우면 기본)<input id="branch" placeholder="main"></label>
+    </div>
+    <div class="row" style="margin-top:10px"><button class="btn pri" id="save">저장하고 연결 확인</button><button class="btn sm" id="show">토큰 보기</button></div>
+    <p class="note" id="conn"></p>
+    <p class="note">토큰은 이 폰의 이 앱 안에만 저장돼요. 폰을 잃어버리면 GitHub에서 토큰을 바로 지우세요.</p>
+    <h2 style="margin-top:16px">단톡방 ↔ 현장</h2><div id="rooms"></div>
+  </details></section>
+</main>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const LS = { get: (k, d) => { try { const v = localStorage.getItem('ku-' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem('ku-' + k, JSON.stringify(v)); } catch (e) {} } };
+let cfg = LS.get('cfg', { owner: '', repo: '', token: '', prefix: 'kakao', branch: '' });
+let rooms = LS.get('rooms', {});          // 단톡방 이름 → 현장
+let sent = LS.get('sent', []);            // 올린 내용 지문 (중복 막기)
+let hist = LS.get('hist', []);
+const state = new Map();                  // inbox id → {st, msg}
+
+/* ---------- IndexedDB (공유로 받은 파일·못 올린 파일 보관) ---------- */
+const idb = () => new Promise((ok, no) => { const r = indexedDB.open('kakao-uploader', 1); r.onupgradeneeded = () => r.result.createObjectStore('inbox', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+const tx = async (mode, fn) => { const db = await idb(); return new Promise((ok, no) => { const t = db.transaction('inbox', mode), s = t.objectStore('inbox'), r = fn(s); t.oncomplete = () => ok(r && r.result); t.onerror = () => no(t.error); }); };
+const inboxAll = () => tx('readonly', s => s.getAll());
+const inboxPut = it => tx('readwrite', s => s.put(it));
+const inboxDel = id => tx('readwrite', s => s.delete(id));
+
+/* ---------- 카톡 파일 읽기 ---------- */
+function roomOf(text) { const m = String(text).replace(/^\uFEFF/, '').match(/^\s*(.+?) 님과 카카오톡 대화/); return m ? m[1].trim() : ''; }
+function stats(text) {
+  const t = String(text); let n = 0, last = '';
+  for (const l of t.split('\n')) {
+    let m;
+    if (/^\[.+?\]\s*\[(오전|오후)\s*\d{1,2}:\d{2}\]/.test(l)) n++;
+    else if ((m = l.match(/^(\d{4})[년.]\s*(\d{1,2})[월.]\s*(\d{1,2})[일.]?\s*(오전|오후)\s*\d{1,2}:\d{2},\s*.+?\s:/))) { n++; last = `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`; }
+    if ((m = l.match(/^-{3,}\s*(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일/))) last = `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  }
+  return { n, last };
+}
+async function sha(text) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
+const b64 = text => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.readAsDataURL(new Blob([text], { type: 'text/plain;charset=utf-8' })); });
+const stamp = () => { const d = new Date(Date.now() + 9 * 3600000).toISOString(); return d.slice(0, 10) + '_' + d.slice(11, 19).replace(/:/g, ''); };
+const safe = s => String(s || '').replace(/[\\/:*?"<>|#%]/g, '').trim() || '현장';
+
+/* ---------- GitHub ---------- */
+async function gh(path, opt = {}) {
+  const r = await fetch('https://api.github.com' + path, { ...opt, headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', Authorization: 'Bearer ' + cfg.token, ...(opt.headers || {}) } });
+  let body = null; try { body = await r.json(); } catch (e) {}
+  return { ok: r.ok, status: r.status, body };
+}
+const ghErr = r => r.status === 401 ? '토큰이 틀렸거나 만료됐어요. 설정에서 토큰을 다시 넣어주세요'
+  : r.status === 403 ? (r.body && /rate limit/i.test(r.body.message || '') ? 'GitHub 요청이 많아요. 잠시 후 다시 보낼게요' : '토큰에 이 저장소 쓰기 권한(Contents: Read and write)이 없어요')
+  : r.status === 404 ? '저장소를 못 찾았어요. 계정·저장소 이름과 토큰 권한을 확인해주세요'
+  : r.status === 422 ? '같은 이름의 파일이 이미 있어요' : `GitHub 오류 (${r.status})`;
+const enc = p => p.split('/').map(encodeURIComponent).join('/');
+
+async function upload(it, site) {
+  if (cfg.publicRepo) throw new Error('공개 저장소에는 올리지 않아요. 설정을 확인해주세요');
+  const hash = await sha(it.text);
+  if (sent.includes(hash)) return { skip: true };
+  const st = stats(it.text), room = roomOf(it.text) || '(방 이름 없음)';
+  const path = `${safe(cfg.prefix)}/${safe(site)}/${stamp()}_${hash.slice(0, 8)}.txt`;
+  const r = await gh(`/repos/${enc(cfg.owner)}/${enc(cfg.repo)}/contents/${enc(path)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: `카톡 ${site} · ${room} · 메시지 ${st.n}개${st.last ? ' (마지막 ' + st.last + ')' : ''}`, content: await b64(it.text), ...(cfg.branch ? { branch: cfg.branch } : {}) }) });
+  if (!r.ok) throw Object.assign(new Error(ghErr(r)), { status: r.status });
+  sent.push(hash); if (sent.length > 500) sent = sent.slice(-500); LS.set('sent', sent);
+  return { path, url: r.body && r.body.content && r.body.content.html_url, n: st.n, last: st.last, room };
+}
+
+/* ---------- 받은 파일 처리 ---------- */
+let busy = false, asking = null;
+async function processInbox() {
+  if (busy) return; busy = true;
+  try {
+    const items = (await inboxAll()).sort((a, b) => a.at - b.at);
+    for (const it of items) {
+      if (!cfg.owner || !cfg.repo || !cfg.token) { state.set(it.id, { st: 'wait', msg: 'GitHub 연결 설정을 먼저 해주세요' }); $('setD').open = true; continue; }
+      const room = roomOf(it.text);
+      let site = it.site || (room && rooms[room]);
+      if (!site) { if (!asking) ask(it, room); state.set(it.id, { st: 'wait', msg: '어느 현장인지 골라주세요' }); continue; }
+      if (!navigator.onLine) { state.set(it.id, { st: 'wait', msg: '인터넷이 연결되면 자동으로 보낼게요' }); continue; }
+      state.set(it.id, { st: 'run', msg: '올리는 중…' }); render();
+      try {
+        const r = await upload(it, site);
+        await inboxDel(it.id); state.delete(it.id);
+        if (r.skip) addHist({ site, room, at: Date.now(), skip: true });
+        else addHist({ site, room: r.room, at: Date.now(), n: r.n, last: r.last, url: r.url, path: r.path });
+      } catch (e) {
+        state.set(it.id, { st: 'bad', msg: e.message || '보내지 못했어요' });
+        it.tries = (it.tries || 0) + 1; await inboxPut(it);
+        if (e.status === 401 || e.status === 404) $('setD').open = true;
+      }
+    }
+  } finally { busy = false; render(); }
+}
+function addHist(h) { hist.unshift(h); hist = hist.slice(0, 40); LS.set('hist', hist); }
+
+function ask(it, room) {
+  asking = it.id;
+  const known = [...new Set(Object.values(rooms))];
+  const box = $('askBox'); box.hidden = false;
+  box.innerHTML = `<h2>어느 현장 대화인가요?</h2><p class="note" style="margin-top:0">'${esc(room || '단톡방')}' 대화를 받았어요. 한 번 정하면 다음부터 이 방은 자동으로 그 현장에 올라가요.</p>
+    <div class="row" style="margin-top:8px">${known.map(s => `<button class="btn" data-site="${esc(s)}">${esc(s)}</button>`).join('')}</div>
+    <form class="row" id="askF" style="margin-top:8px"><label class="f">새 현장 이름<input id="askIn" placeholder="예: KT&G" autocomplete="off"></label><button class="btn pri">이 현장으로</button></form>`;
+  const done = async site => { site = String(site || '').trim(); if (!site) return; if (room) { rooms[room] = site; LS.set('rooms', rooms); } it.site = site; await inboxPut(it); box.hidden = true; asking = null; processInbox(); };
+  box.querySelectorAll('[data-site]').forEach(b => b.onclick = () => done(b.dataset.site));
+  $('askF').onsubmit = e => { e.preventDefault(); done($('askIn').value); };
+}
+
+/* ---------- 화면 ---------- */
+async function render() {
+  const items = await inboxAll();
+  const q = items.map(it => { const s = state.get(it.id) || { st: 'wait', msg: '대기 중' }, st = stats(it.text);
+    return `<div class="st ${s.st}"><i>${s.st === 'bad' ? '!' : s.st === 'run' ? '↑' : '…'}</i><div><b>${esc(roomOf(it.text) || it.name)}</b><small>메시지 ${st.n}개${st.last ? ' · 마지막 ' + st.last : ''} · ${esc(s.msg)}${it.tries ? ` (${it.tries}번 실패)` : ''}</small></div></div>`; }).join('');
+  const last = hist[0];
+  $('queue').innerHTML = q || (last ? `<div class="st ${last.skip ? '' : 'ok'}"><i>✓</i><div><b class="big">${last.skip ? '이미 올린 내용이에요' : '올렸어요'}</b><small>${esc(last.site)} · ${esc(last.room)}${last.n ? ` · 메시지 ${last.n}개` : ''} · ${new Date(last.at).toLocaleString('ko-KR')}</small></div></div>`
+    : `<p class="note" style="margin:0">카톡 단톡방 → 메뉴(≡) → 설정 → <b>대화 내보내기</b> → 공유 목록에서 <b>'현장 업로드'</b>를 고르세요.</p>`);
+  $('hist').innerHTML = hist.length ? hist.map(h => `<div class="st ${h.skip ? '' : 'ok'}"><i>${h.skip ? '=' : '✓'}</i><div><b>${esc(h.site)}<span class="pill">${esc(h.room)}</span></b><small>${new Date(h.at).toLocaleString('ko-KR')}${h.skip ? ' · 같은 내용이라 건너뜀' : ` · 메시지 ${h.n}개${h.last ? ' · 마지막 ' + h.last : ''}`}${h.url ? ` · <a href="${esc(h.url)}" target="_blank" rel="noopener">GitHub에서 보기</a>` : ''}</small></div></div>`).join('') : '<p class="note">아직 없어요.</p>';
+  $('rooms').innerHTML = Object.keys(rooms).length ? Object.entries(rooms).map(([r, s]) => `<div class="row st"><div style="flex:1"><b>${esc(r)}</b><small>→ ${esc(s)}</small></div><button class="btn sm" data-del="${esc(r)}">연결 지우기</button></div>`).join('') : '<p class="note">처음 올릴 때 현장을 물어보고 기억해요.</p>';
+  $('rooms').querySelectorAll('[data-del]').forEach(b => b.onclick = () => { delete rooms[b.dataset.del]; LS.set('rooms', rooms); render(); });
+}
+
+/* ---------- 설정 ---------- */
+['owner', 'repo', 'token', 'prefix', 'branch'].forEach(k => { $(k).value = cfg[k] || (k === 'prefix' ? 'kakao' : ''); });
+$('show').onclick = () => { const t = $('token'); t.type = t.type === 'password' ? 'text' : 'password'; };
+$('save').onclick = async () => {
+  cfg = { owner: $('owner').value.trim(), repo: $('repo').value.trim(), token: $('token').value.trim(), prefix: $('prefix').value.trim() || 'kakao', branch: $('branch').value.trim() };
+  LS.set('cfg', cfg); const c = $('conn'); c.textContent = '확인 중…'; c.className = 'note';
+  if (!cfg.owner || !cfg.repo || !cfg.token) { c.textContent = '계정·저장소·토큰을 모두 넣어주세요'; return; }
+  try {
+    const r = await gh(`/repos/${enc(cfg.owner)}/${enc(cfg.repo)}`);
+    if (!r.ok) { c.textContent = ghErr(r); c.className = 'note warn'; return; }
+    if (!r.body.private) { c.textContent = '⚠ 이 저장소는 공개(public)예요! GitHub에서 Private으로 바꾼 뒤 써주세요. 공개 저장소에는 올리지 않아요.'; c.className = 'note warn'; cfg.publicRepo = true; LS.set('cfg', cfg); return; }
+    if (r.body.permissions && r.body.permissions.push === false) { c.textContent = '저장소는 보이지만 쓰기 권한이 없어요. 토큰 권한을 Contents: Read and write로 바꿔주세요'; c.className = 'note warn'; return; }
+    cfg.publicRepo = false; LS.set('cfg', cfg);
+    c.textContent = `연결됐어요 — 비공개 저장소 ${r.body.full_name}`; processInbox();
+  } catch (e) { c.textContent = '인터넷 연결을 확인해주세요'; c.className = 'note warn'; }
+};
+
+/* ---------- 파일 고르기·재시도·설치 ---------- */
+$('pick').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; const now = Date.now(); for (const [i, f] of fs.entries()) await inboxPut({ id: now + '-p' + i, name: f.name, text: await f.text(), at: now + i }); processInbox(); };
+$('retry').onclick = () => { state.clear(); processInbox(); };
+addEventListener('online', () => processInbox());
+// 못 보낸 게 있으면 앱이 열려 있는 동안 1분마다 다시 시도
+setInterval(async () => { if (!busy && (await inboxAll()).length && navigator.onLine) processInbox(); }, 60000);
+let promptEv = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); promptEv = e; $('install').hidden = false; });
+$('install').onclick = async () => { if (!promptEv) return; promptEv.prompt(); await promptEv.userChoice; promptEv = null; $('install').hidden = true; };
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (!cfg.owner || !cfg.token) $('setD').open = true;
+if (location.search.includes('shared')) history.replaceState(null, '', location.pathname);
+render(); processInbox();
+}
+</script>
+</body>
+</html>

@@ -85,7 +85,7 @@ const inboxPut = it => tx('readwrite', s => s.put(it));
 const inboxDel = id => tx('readwrite', s => s.delete(id));
 
 /* ---------- 카톡 파일 읽기 ---------- */
-function roomOf(text) { const m = String(text).replace(/^\uFEFF/, '').match(/^\s*(.+?) 님과 카카오톡 대화/); return m ? m[1].trim() : ''; }
+function roomOf(text) { const m = String(text).replace(/^\uFEFF/, '').match(/^\s*(.+?)( 님과)? 카카오톡 대화/); if (!m) return ''; let r = m[1].trim(); if (!m[2]) r = r.replace(/\s+\d+$/, ''); return r; } // 단톡방은 '방이름 인원수 카카오톡 대화' — 인원수는 바뀌니 뺌
 function stats(text) {
   const t = String(text); let n = 0, last = '';
   for (const l of t.split('\n')) {

@@ -1,6 +1,6 @@
 /* 카톡 업로더 서비스워커 — 카톡 '공유'로 들어온 파일(POST /share)을 받아 IndexedDB에 넣고 첫 화면으로 보냄.
    정적 호스팅(GitHub Pages)은 POST를 못 받으므로 여기서 가로챈다. */
-const CACHE = 'kakao-uploader-v1';
+const CACHE = 'kakao-uploader-v2';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting())); });

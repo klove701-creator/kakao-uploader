@@ -10,8 +10,3 @@
 - 단톡방 이름 ↔ 현장 이름을 기억 (처음 한 번만 물어봄)
 
 파일: index.html, sw.js(공유받기·오프라인), manifest.webmanifest(share_target), icon-192.png, icon-512.png
-
-## 설치
-폰 크롬으로 https://klove701-creator.github.io/kakao-uploader/ 열기 → 메뉴(⋮) → 앱 설치(홈 화면에 추가)
-
-원본 소스: klove701-creator/site-budget-app 의 `uploader/` 폴더 (여기는 배포용 사본)

@@ -47,6 +47,9 @@ details summary{cursor:pointer;font-weight:700}
     <div class="row" style="margin-top:8px"><label class="btn" for="pick" style="display:inline-flex;align-items:center">.txt 고르기</label><input id="pick" type="file" accept=".txt,text/plain" multiple hidden>
       <button class="btn" id="retry">못 올린 것 다시 보내기</button><button class="btn" id="install" hidden>홈 화면에 설치</button></div>
   </section>
+  <section class="card"><h2>단톡방 ↔ 현장</h2>
+    <p class="note" style="margin-top:0">단톡방마다 어느 현장 폴더로 올릴지 기억해요. 언제든 바꾸거나 지울 수 있어요 — 지우면 다음에 올릴 때 다시 물어봐요.</p>
+    <div id="rooms"></div></section>
   <section class="card"><h2>최근 올린 기록</h2><div id="hist"><p class="note">아직 없어요.</p></div></section>
   <section class="card"><details id="setD"><summary>GitHub 연결 설정</summary>
     <div class="row" style="margin-top:10px">
@@ -62,8 +65,7 @@ details summary{cursor:pointer;font-weight:700}
     </div>
     <div class="row" style="margin-top:10px"><button class="btn pri" id="save">저장하고 연결 확인</button><button class="btn sm" id="show">토큰 보기</button></div>
     <p class="note" id="conn"></p>
-    <p class="note">토큰은 이 폰의 이 앱 안에만 저장돼요. 폰을 잃어버리면 GitHub에서 토큰을 바로 지우세요.</p>
-    <h2 style="margin-top:16px">단톡방 ↔ 현장</h2><div id="rooms"></div>
+    <p class="note">토큰은 이 폰의 이 앱 안에만 저장돼요. 폰을 잃어버리면 GitHub에서 토큰을 바로 지우세요. 설정은 언제든 여기서 다시 바꿀 수 있어요.</p>
   </details></section>
 </main>
 <script>
@@ -126,6 +128,35 @@ async function upload(it, site) {
   return { path, url: r.body && r.body.content && r.body.content.html_url, n: st.n, last: st.last, room };
 }
 
+// GitHub에 있는 현장 폴더 목록 (현장 고를 때 보여줌). 못 가져오면 지난번 목록
+let ghDirs = LS.get('dirs', []);
+async function loadDirs() {
+  if (!cfg.owner || !cfg.repo || !cfg.token || !navigator.onLine) return ghDirs;
+  try { const r = await gh(`/repos/${enc(cfg.owner)}/${enc(cfg.repo)}/contents/${enc(safe(cfg.prefix))}`); if (r.ok && Array.isArray(r.body)) { ghDirs = r.body.filter(x => x.type === 'dir').map(x => x.name); LS.set('dirs', ghDirs); } } catch (e) {}
+  return ghDirs;
+}
+const siteChoices = () => [...new Set([...ghDirs, ...Object.values(rooms)])].sort((a, b) => a.localeCompare(b, 'ko'));
+
+/* 현장 고르기 창 (처음 받은 방 / 연결 바꾸기 함께 씀) */
+function pickSite(title, sub, cur, onPick, onCancel) {
+  const box = $('askBox'); box.hidden = false;
+  const draw = () => {
+    box.innerHTML = `<h2>${esc(title)}</h2><p class="note" style="margin-top:0">${sub}</p>
+      <div class="row" style="margin-top:8px">${siteChoices().map(s => `<button class="btn${s === cur ? ' pri' : ''}" data-site="${esc(s)}">${esc(s)}${s === cur ? ' (지금)' : ''}</button>`).join('') || '<span class="note">GitHub에 현장 폴더가 아직 없어요</span>'}</div>
+      <form class="row" id="askF" style="margin-top:8px"><label class="f">새 현장 이름<input id="askIn" placeholder="예: KT&G" autocomplete="off"></label><button class="btn pri">이 현장으로</button></form>
+      ${onCancel ? '<div class="row" style="margin-top:8px"><button class="btn sm" id="askX">취소</button></div>' : ''}`;
+    box.querySelectorAll('[data-site]').forEach(b => b.onclick = () => { box.hidden = true; onPick(b.dataset.site); });
+    $('askF').onsubmit = e => { e.preventDefault(); const v = $('askIn').value.trim(); if (!v) return; box.hidden = true; onPick(v); };
+    if (onCancel) $('askX').onclick = () => { box.hidden = true; onCancel(); };
+  };
+  draw(); loadDirs().then(draw);
+  box.scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+function changeRoom(room) {
+  pickSite(`'${room}' 대화는 어느 현장인가요?`, '바꾸면 <b>다음에 올리는 것부터</b> 새 현장 폴더로 올라가요. 이미 올린 파일은 그대로예요 (웹앱에서 폴더 연결을 바꾸면 돼요).', rooms[room],
+    site => { rooms[room] = String(site).trim(); LS.set('rooms', rooms); render(); }, () => {});
+}
+
 /* ---------- 받은 파일 처리 ---------- */
 let busy = false, asking = null;
 async function processInbox() {
@@ -156,14 +187,8 @@ function addHist(h) { hist.unshift(h); hist = hist.slice(0, 40); LS.set('hist', 
 
 function ask(it, room) {
   asking = it.id;
-  const known = [...new Set(Object.values(rooms))];
-  const box = $('askBox'); box.hidden = false;
-  box.innerHTML = `<h2>어느 현장 대화인가요?</h2><p class="note" style="margin-top:0">'${esc(room || '단톡방')}' 대화를 받았어요. 한 번 정하면 다음부터 이 방은 자동으로 그 현장에 올라가요.</p>
-    <div class="row" style="margin-top:8px">${known.map(s => `<button class="btn" data-site="${esc(s)}">${esc(s)}</button>`).join('')}</div>
-    <form class="row" id="askF" style="margin-top:8px"><label class="f">새 현장 이름<input id="askIn" placeholder="예: KT&G" autocomplete="off"></label><button class="btn pri">이 현장으로</button></form>`;
-  const done = async site => { site = String(site || '').trim(); if (!site) return; if (room) { rooms[room] = site; LS.set('rooms', rooms); } it.site = site; await inboxPut(it); box.hidden = true; asking = null; processInbox(); };
-  box.querySelectorAll('[data-site]').forEach(b => b.onclick = () => done(b.dataset.site));
-  $('askF').onsubmit = e => { e.preventDefault(); done($('askIn').value); };
+  pickSite('어느 현장 대화인가요?', `'${esc(room || '단톡방')}' 대화를 받았어요. 한 번 정하면 다음부터 이 방은 자동으로 그 현장에 올라가요 (아래 '단톡방 ↔ 현장'에서 언제든 바꿀 수 있어요).`, '',
+    async site => { site = String(site || '').trim(); if (!site) return; if (room) { rooms[room] = site; LS.set('rooms', rooms); } it.site = site; await inboxPut(it); asking = null; processInbox(); });
 }
 
 /* ---------- 화면 ---------- */
@@ -172,11 +197,13 @@ async function render() {
   const q = items.map(it => { const s = state.get(it.id) || { st: 'wait', msg: '대기 중' }, st = stats(it.text);
     return `<div class="st ${s.st}"><i>${s.st === 'bad' ? '!' : s.st === 'run' ? '↑' : '…'}</i><div><b>${esc(roomOf(it.text) || it.name)}</b><small>메시지 ${st.n}개${st.last ? ' · 마지막 ' + st.last : ''} · ${esc(s.msg)}${it.tries ? ` (${it.tries}번 실패)` : ''}</small></div></div>`; }).join('');
   const last = hist[0];
-  $('queue').innerHTML = q || (last ? `<div class="st ${last.skip ? '' : 'ok'}"><i>✓</i><div><b class="big">${last.skip ? '이미 올린 내용이에요' : '올렸어요'}</b><small>${esc(last.site)} · ${esc(last.room)}${last.n ? ` · 메시지 ${last.n}개` : ''} · ${new Date(last.at).toLocaleString('ko-KR')}</small></div></div>`
+  $('queue').innerHTML = q || (last ? `<div class="st ${last.skip ? '' : 'ok'}"><i>✓</i><div><b class="big">${last.skip ? '이미 올린 내용이에요' : '올렸어요'}</b><small>${esc(last.site)} · ${esc(last.room)}${last.n ? ` · 메시지 ${last.n}개` : ''} · ${new Date(last.at).toLocaleString('ko-KR')}</small>${rooms[last.room] ? `<button class="btn sm" data-chg="${esc(last.room)}" style="margin-top:6px">이 방 현장 바꾸기</button>` : ''}</div></div>`
     : `<p class="note" style="margin:0">카톡 단톡방 → 메뉴(≡) → 설정 → <b>대화 내보내기</b> → 공유 목록에서 <b>'현장 업로드'</b>를 고르세요.</p>`);
+  $('queue').querySelectorAll('[data-chg]').forEach(b => b.onclick = () => changeRoom(b.dataset.chg));
   $('hist').innerHTML = hist.length ? hist.map(h => `<div class="st ${h.skip ? '' : 'ok'}"><i>${h.skip ? '=' : '✓'}</i><div><b>${esc(h.site)}<span class="pill">${esc(h.room)}</span></b><small>${new Date(h.at).toLocaleString('ko-KR')}${h.skip ? ' · 같은 내용이라 건너뜀' : ` · 메시지 ${h.n}개${h.last ? ' · 마지막 ' + h.last : ''}`}${h.url ? ` · <a href="${esc(h.url)}" target="_blank" rel="noopener">GitHub에서 보기</a>` : ''}</small></div></div>`).join('') : '<p class="note">아직 없어요.</p>';
-  $('rooms').innerHTML = Object.keys(rooms).length ? Object.entries(rooms).map(([r, s]) => `<div class="row st"><div style="flex:1"><b>${esc(r)}</b><small>→ ${esc(s)}</small></div><button class="btn sm" data-del="${esc(r)}">연결 지우기</button></div>`).join('') : '<p class="note">처음 올릴 때 현장을 물어보고 기억해요.</p>';
-  $('rooms').querySelectorAll('[data-del]').forEach(b => b.onclick = () => { delete rooms[b.dataset.del]; LS.set('rooms', rooms); render(); });
+  $('rooms').innerHTML = Object.keys(rooms).length ? Object.entries(rooms).map(([r, s]) => `<div class="row st"><div style="flex:1"><b>${esc(r)}</b><small>→ ${esc(s)}</small></div><button class="btn sm" data-chg="${esc(r)}">현장 바꾸기</button><button class="btn sm" data-del="${esc(r)}">연결 지우기</button></div>`).join('') : '<p class="note">처음 올릴 때 현장을 물어보고 기억해요.</p>';
+  $('rooms').querySelectorAll('[data-chg]').forEach(b => b.onclick = () => changeRoom(b.dataset.chg));
+  $('rooms').querySelectorAll('[data-del]').forEach(b => b.onclick = () => { if (!confirm(`'${b.dataset.del}' 방의 현장 연결을 지울까요? 다음에 올릴 때 다시 물어봐요.`)) return; delete rooms[b.dataset.del]; LS.set('rooms', rooms); render(); });
 }
 
 /* ---------- 설정 ---------- */
@@ -194,7 +221,7 @@ $('save').onclick = async () => {
     if (!r.body.private) { c.textContent = '⚠ 이 저장소는 공개(public)예요! GitHub에서 Private으로 바꾼 뒤 써주세요. 공개 저장소에는 올리지 않아요.'; c.className = 'warn'; cfg.publicRepo = true; LS.set('cfg', cfg); return; }
     if (r.body.permissions && r.body.permissions.push === false) { c.textContent = '저장소는 보이지만 쓰기 권한이 없어요. 토큰 권한을 Contents: Read and write로 바꿔주세요'; c.className = 'warn'; return; }
     cfg.publicRepo = false; LS.set('cfg', cfg);
-    c.textContent = `✓ 연결됐어요 — 비공개 저장소 ${r.body.full_name}. 이제 카톡에서 공유하면 돼요`; c.className = 'good'; processInbox();
+    c.textContent = `✓ 연결됐어요 — 비공개 저장소 ${r.body.full_name}. 이제 카톡에서 공유하면 돼요`; c.className = 'good'; loadDirs(); processInbox();
   } catch (e) { c.textContent = '인터넷 연결을 확인해주세요'; c.className = 'warn'; }
   finally { btn.disabled = false; btn.textContent = '저장하고 연결 확인'; }
 };
@@ -212,7 +239,7 @@ $('install').onclick = async () => { if (!promptEv) return; promptEv.prompt(); a
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 if (!cfg.owner || !cfg.token) $('setD').open = true;
 if (location.search.includes('shared')) history.replaceState(null, '', location.pathname);
-render(); processInbox();
+render(); processInbox(); loadDirs();
 }
 </script>
 </body>

@@ -33,24 +33,34 @@ label.f input,select{height:44px;border:1px solid var(--ln2);border-radius:8px;b
 details summary{cursor:pointer;font-weight:700}
 .warn{color:var(--bad);font-weight:700}
 #conn{font-size:15px;padding:10px 12px;border-radius:8px;margin-top:10px;background:light-dark(#f2f2ee,#25282b);color:var(--ink)}#conn:empty{display:none}
-#conn.good{background:#e6f4ea;color:#14532d;font-weight:700}#conn.warn{background:#fde8e6;color:#b42318}
+#conn.good,#pconn.good{background:#e6f4ea;color:#14532d;font-weight:700}#conn.warn,#pconn.warn{background:#fde8e6;color:#b42318}
+#pconn{font-size:15px;padding:10px 12px;border-radius:8px;margin-top:10px;background:light-dark(#f2f2ee,#25282b);color:var(--ink)}#pconn:empty{display:none}
 @media (prefers-reduced-motion:no-preference){.st.run i{animation:p 1s infinite alternate}@keyframes p{to{opacity:.5}}}
 </style>
 </head>
 <body>
-<header><h1>현장 카톡 업로더</h1><p>카톡 대화 내보내기 → 공유 → '현장 업로드'를 누르면 GitHub 비공개 저장소에 올라가요</p></header>
+<header><h1>현장 카톡 업로더</h1><p>카톡 대화 내보내기·사진 → 공유 → '현장 업로드'를 누르면 대화는 GitHub 비공개 저장소, 사진은 구글 드라이브로 올라가요</p></header>
 <main>
   <section class="card" id="now" aria-live="polite"><h2>지금 상태</h2><div id="queue"></div></section>
   <section class="card ask" id="askBox" hidden></section>
+  <section class="card ask" id="photoBox" hidden aria-live="polite"></section>
   <section class="card"><h2>파일 직접 고르기</h2>
     <p class="note" style="margin-top:0">카톡에서 '내부 저장소에 저장'으로 받은 .txt가 있으면 여기서 골라도 돼요.</p>
     <div class="row" style="margin-top:8px"><label class="btn" for="pick" style="display:inline-flex;align-items:center">.txt 고르기</label><input id="pick" type="file" accept=".txt,text/plain" multiple hidden>
+      <label class="btn" for="pickP" style="display:inline-flex;align-items:center">사진 고르기</label><input id="pickP" type="file" accept="image/*" multiple hidden>
       <button class="btn" id="retry">못 올린 것 다시 보내기</button><button class="btn" id="install" hidden>홈 화면에 설치</button></div>
   </section>
   <section class="card"><h2>단톡방 ↔ 현장</h2>
     <p class="note" style="margin-top:0">단톡방마다 어느 현장 폴더로 올릴지 기억해요. 언제든 바꾸거나 지울 수 있어요 — 지우면 다음에 올릴 때 다시 물어봐요.</p>
     <div id="rooms"></div></section>
   <section class="card"><h2>최근 올린 기록</h2><div id="hist"><p class="note">아직 없어요.</p></div></section>
+  <section class="card"><details id="setP"><summary>사진 창구 설정 (구글 드라이브)</summary>
+    <p class="note">웹앱 '현장사진' 탭 → 설정 → [폰 설정 링크 복사]로 받은 링크를 이 폰에서 누르면 자동으로 채워져요.</p>
+    <div class="row" style="margin-top:8px"><label class="f">웹 앱 URL<input id="purl" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec"></label></div>
+    <div class="row" style="margin-top:8px"><label class="f">열쇠<input id="pkey" type="password" autocomplete="off"></label></div>
+    <div class="row" style="margin-top:10px"><button class="btn pri" id="psave">저장하고 연결 확인</button></div>
+    <p class="note" id="pconn"></p>
+  </details></section>
   <section class="card"><details id="setD"><summary>GitHub 연결 설정</summary>
     <div class="row" style="margin-top:10px">
       <label class="f">계정(owner)<input id="owner" autocomplete="off" placeholder="예: klove701-creator"></label>
@@ -162,7 +172,7 @@ let busy = false, asking = null;
 async function processInbox() {
   if (busy) return; busy = true;
   try {
-    const items = (await inboxAll()).sort((a, b) => a.at - b.at);
+    const items = (await inboxAll()).filter(it => it.kind !== 'photo').sort((a, b) => a.at - b.at);
     for (const it of items) {
       if (!cfg.owner || !cfg.repo || !cfg.token) { state.set(it.id, { st: 'wait', msg: 'GitHub 연결 설정을 먼저 해주세요' }); $('setD').open = true; continue; }
       const room = roomOf(it.text);
@@ -182,6 +192,7 @@ async function processInbox() {
       }
     }
   } finally { busy = false; render(); }
+  photoBox();
 }
 function addHist(h) { hist.unshift(h); hist = hist.slice(0, 40); LS.set('hist', hist); }
 
@@ -193,17 +204,120 @@ function ask(it, room) {
 
 /* ---------- 화면 ---------- */
 async function render() {
-  const items = await inboxAll();
+  const items = (await inboxAll()).filter(it => it.kind !== 'photo');
   const q = items.map(it => { const s = state.get(it.id) || { st: 'wait', msg: '대기 중' }, st = stats(it.text);
     return `<div class="st ${s.st}"><i>${s.st === 'bad' ? '!' : s.st === 'run' ? '↑' : '…'}</i><div><b>${esc(roomOf(it.text) || it.name)}</b><small>메시지 ${st.n}개${st.last ? ' · 마지막 ' + st.last : ''} · ${esc(s.msg)}${it.tries ? ` (${it.tries}번 실패)` : ''}</small></div></div>`; }).join('');
   const last = hist[0];
-  $('queue').innerHTML = q || (last ? `<div class="st ${last.skip ? '' : 'ok'}"><i>✓</i><div><b class="big">${last.skip ? '이미 올린 내용이에요' : '올렸어요'}</b><small>${esc(last.site)} · ${esc(last.room)}${last.n ? ` · 메시지 ${last.n}개` : ''} · ${new Date(last.at).toLocaleString('ko-KR')}</small>${rooms[last.room] ? `<button class="btn sm" data-chg="${esc(last.room)}" style="margin-top:6px">이 방 현장 바꾸기</button>` : ''}</div></div>`
+  $('queue').innerHTML = q || (last && last.photo ? `<div class="st ok"><i>✓</i><div><b class="big">사진 ${last.n}장 올렸어요</b><small>${esc(last.site)}${last.dup ? ` · 이미 있는 ${last.dup}장 건너뜀` : ''} · ${new Date(last.at).toLocaleString('ko-KR')}</small></div></div>` : last ? `<div class="st ${last.skip ? '' : 'ok'}"><i>✓</i><div><b class="big">${last.skip ? '이미 올린 내용이에요' : '올렸어요'}</b><small>${esc(last.site)} · ${esc(last.room)}${last.n ? ` · 메시지 ${last.n}개` : ''} · ${new Date(last.at).toLocaleString('ko-KR')}</small>${rooms[last.room] ? `<button class="btn sm" data-chg="${esc(last.room)}" style="margin-top:6px">이 방 현장 바꾸기</button>` : ''}</div></div>`
     : `<p class="note" style="margin:0">카톡 단톡방 → 메뉴(≡) → 설정 → <b>대화 내보내기</b> → 공유 목록에서 <b>'현장 업로드'</b>를 고르세요.</p>`);
   $('queue').querySelectorAll('[data-chg]').forEach(b => b.onclick = () => changeRoom(b.dataset.chg));
-  $('hist').innerHTML = hist.length ? hist.map(h => `<div class="st ${h.skip ? '' : 'ok'}"><i>${h.skip ? '=' : '✓'}</i><div><b>${esc(h.site)}<span class="pill">${esc(h.room)}</span></b><small>${new Date(h.at).toLocaleString('ko-KR')}${h.skip ? ' · 같은 내용이라 건너뜀' : ` · 메시지 ${h.n}개${h.last ? ' · 마지막 ' + h.last : ''}`}${h.url ? ` · <a href="${esc(h.url)}" target="_blank" rel="noopener">GitHub에서 보기</a>` : ''}</small></div></div>`).join('') : '<p class="note">아직 없어요.</p>';
+  $('hist').innerHTML = hist.length ? hist.map(h => h.photo ? `<div class="st ok"><i>▣</i><div><b>${esc(h.site)}<span class="pill">사진</span></b><small>${new Date(h.at).toLocaleString('ko-KR')} · ${h.n}장 올림${h.dup ? ` · 이미 있는 ${h.dup}장 건너뜀` : ''}${h.bad ? ` · ${h.bad}장 실패` : ''}${h.days && h.days.length ? ' · ' + h.days.join(', ') : ''}</small></div></div>` : `<div class="st ${h.skip ? '' : 'ok'}"><i>${h.skip ? '=' : '✓'}</i><div><b>${esc(h.site)}<span class="pill">${esc(h.room)}</span></b><small>${new Date(h.at).toLocaleString('ko-KR')}${h.skip ? ' · 같은 내용이라 건너뜀' : ` · 메시지 ${h.n}개${h.last ? ' · 마지막 ' + h.last : ''}`}${h.url ? ` · <a href="${esc(h.url)}" target="_blank" rel="noopener">GitHub에서 보기</a>` : ''}</small></div></div>`).join('') : '<p class="note">아직 없어요.</p>';
   $('rooms').innerHTML = Object.keys(rooms).length ? Object.entries(rooms).map(([r, s]) => `<div class="row st"><div style="flex:1"><b>${esc(r)}</b><small>→ ${esc(s)}</small></div><button class="btn sm" data-chg="${esc(r)}">현장 바꾸기</button><button class="btn sm" data-del="${esc(r)}">연결 지우기</button></div>`).join('') : '<p class="note">처음 올릴 때 현장을 물어보고 기억해요.</p>';
   $('rooms').querySelectorAll('[data-chg]').forEach(b => b.onclick = () => changeRoom(b.dataset.chg));
   $('rooms').querySelectorAll('[data-del]').forEach(b => b.onclick = () => { if (!confirm(`'${b.dataset.del}' 방의 현장 연결을 지울까요? 다음에 올릴 때 다시 물어봐요.`)) return; delete rooms[b.dataset.del]; LS.set('rooms', rooms); render(); });
+}
+
+/* ---------- 사진 → 구글 드라이브 (사진 창구 = Apps Script) ---------- */
+let pcfg = LS.get('pcfg', { url: '', key: '' });
+let lastPSite = LS.get('psite', '');
+let pBusy = false, pProg = null, pSites = LS.get('psites', []);
+const kstISO = ms => new Date(ms + 9 * 3600000).toISOString();
+const todayK = () => kstISO(Date.now()).slice(0, 10);
+async function relay(action, body = {}) {
+  if (!pcfg.url || !pcfg.key) throw new Error('사진 창구 설정을 먼저 해주세요');
+  let r; try { r = await fetch(pcfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...body, action, key: pcfg.key }) }); }
+  catch (e) { throw new Error('사진 창구에 연결하지 못했어요 (인터넷 확인)'); }
+  let j = null; try { j = await r.json(); } catch (e) {}
+  if (!j) throw new Error('창구 주소를 확인해주세요');
+  if (!j.ok) throw new Error(j.err === 'key' ? '열쇠가 맞지 않아요' : '창구 오류: ' + j.err);
+  return j;
+}
+function exifDate(buf) {
+  try {
+    const v = new DataView(buf); if (v.getUint16(0) !== 0xFFD8) return null; let o = 2;
+    while (o < v.byteLength - 4) {
+      const m = v.getUint16(o), len = v.getUint16(o + 2);
+      if (m === 0xFFE1 && v.getUint32(o + 4) === 0x45786966) {
+        const t = o + 10, le = v.getUint16(t) === 0x4949, u16 = p => v.getUint16(p, le), u32 = p => v.getUint32(p, le);
+        const str = (p, n) => { let s = ''; for (let i = 0; i < n; i++) { const c = v.getUint8(p + i); if (!c) break; s += String.fromCharCode(c); } return s; };
+        const scan = (ifd, want) => { const n = u16(t + ifd); for (let i = 0; i < n; i++) { const e = t + ifd + 2 + i * 12; if (want.includes(u16(e))) return u32(e + 8); } return null; };
+        let s = ''; const ex = scan(u32(t + 4), [0x8769]);
+        if (ex != null) { const d = scan(ex, [0x9003]); if (d != null) s = str(t + d, 19); }
+        if (!s) { const d = scan(u32(t + 4), [0x0132]); if (d != null) s = str(t + d, 19); }
+        const mm = s.match(/^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})/);
+        return mm && mm[1] > '2000' ? { date: `${mm[1]}-${mm[2]}-${mm[3]}`, time: mm[4] + mm[5] + mm[6] } : null;
+      }
+      if ((m & 0xFF00) !== 0xFF00) break; o += 2 + len;
+    }
+  } catch (e) {}
+  return null;
+}
+function nameDate(n) { const m = String(n || '').match(/(20\d{2})[-_.]?(\d{2})[-_.]?(\d{2})[_\- ]?(\d{2})(\d{2})(\d{2})/); return m && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31 ? { date: `${m[1]}-${m[2]}-${m[3]}`, time: m[4] + m[5] + m[6] } : null; }
+async function bitmap(blob) {
+  try { return await createImageBitmap(blob, { imageOrientation: 'from-image' }); }
+  catch (e) { const u = URL.createObjectURL(blob); try { const im = new Image(); im.src = u; await im.decode(); return im; } finally { setTimeout(() => URL.revokeObjectURL(u), 1000); } }
+}
+function jpeg(src, max, q) { const s = Math.min(1, max / Math.max(src.width, src.height)); const c = document.createElement('canvas'); c.width = Math.round(src.width * s); c.height = Math.round(src.height * s); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(src, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', q).split(',')[1]; }
+async function prep(it) {
+  const buf = await it.blob.arrayBuffer(), d = exifDate(buf) || nameDate(it.name);
+  const time = d ? d.time : it.lm ? kstISO(it.lm).slice(11, 19).replace(/:/g, '') : '000000';
+  const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].slice(0, 6).map(x => x.toString(16).padStart(2, '0')).join('');
+  const bm = await bitmap(it.blob), out = { found: d ? d.date : '', time, hash: h, data: jpeg(bm, 1600, 0.82), thumb: jpeg(bm, 360, 0.7), name: `${time}_${h}` };
+  if (bm.close) bm.close(); return out;
+}
+async function loadPSites() { if (!pcfg.url || !pcfg.key || !navigator.onLine) return; try { const r = await relay('sites'); pSites = r.sites || []; LS.set('psites', pSites); } catch (e) {} }
+
+async function photoBox() {
+  const box = $('photoBox'), ph = (await inboxAll()).filter(it => it.kind === 'photo').sort((a, b) => a.at - b.at);
+  if (!ph.length && !pProg) { box.hidden = true; box.innerHTML = ''; return; }
+  box.hidden = false;
+  if (pProg) { box.innerHTML = `<h2>사진 올리는 중… ${pProg.done + pProg.dup + pProg.bad}/${pProg.n}장</h2><p class="note" style="margin:0">${esc(pProg.site)} · 화면을 켜 두세요</p>`; return; }
+  if (!pcfg.url || !pcfg.key) { box.innerHTML = `<h2>사진 ${ph.length}장 받았어요</h2><p class="note" style="margin:0">아래 <b>사진 창구 설정</b>을 먼저 해주세요. 웹앱 '현장사진' 탭의 [폰 설정 링크 복사] 링크를 이 폰에서 누르면 바로 돼요.</p>`; $('setP').open = true; return; }
+  const sites = [...new Set([lastPSite, ...pSites, ...siteChoices()].filter(Boolean))];
+  box.innerHTML = `<h2>사진 ${ph.length}장 — 어느 현장 사진인가요?</h2>
+    <p class="note" style="margin-top:0">찍은 날짜가 들어 있는 사진은 그 날짜 폴더로, 날짜가 없는 사진은 아래 날짜로 들어가요. 웹 화면 크기로 줄여서 올려요.</p>
+    <label class="f" style="max-width:220px;margin-top:6px">날짜 없는 사진 날짜<input type="date" id="pDate" value="${todayK()}"></label>
+    <div class="row" style="margin-top:10px">${sites.map(s => `<button class="btn${s === lastPSite ? ' pri' : ''}" data-ps="${esc(s)}">${esc(s)}${s === lastPSite ? ' (지난번)' : ''}</button>`).join('')}</div>
+    <form class="row" id="pF" style="margin-top:8px"><label class="f">새 현장 이름<input id="pIn" autocomplete="off" placeholder="웹앱 현장 이름과 같게"></label><button class="btn pri">이 현장으로</button></form>
+    <div class="row" style="margin-top:8px"><button class="btn sm" id="pX">받은 사진 버리기</button></div>`;
+  box.querySelectorAll('[data-ps]').forEach(b => b.onclick = () => sendPhotos(b.dataset.ps));
+  $('pF').onsubmit = e => { e.preventDefault(); const v = $('pIn').value.trim(); if (v) sendPhotos(v); };
+  $('pX').onclick = async () => { if (!confirm(`받은 사진 ${ph.length}장을 올리지 않고 버릴까요?`)) return; for (const it of ph) await inboxDel(it.id); photoBox(); };
+}
+async function sendPhotos(site) {
+  if (pBusy) return; pBusy = true;
+  const day0 = ($('pDate') && $('pDate').value) || todayK();
+  lastPSite = site; LS.set('psite', site);
+  const ph = (await inboxAll()).filter(it => it.kind === 'photo').sort((a, b) => a.at - b.at);
+  pProg = { n: ph.length, done: 0, dup: 0, bad: 0, site }; photoBox();
+  const days = new Set(); let err = '';
+  for (const it of ph) {
+    try {
+      const p = await prep(it), date = p.found || day0;
+      const r = await relay('put', { site, date, name: p.name, hash: p.hash, data: p.data, thumb: p.thumb, at: new Date().toISOString() });
+      r.dup ? pProg.dup++ : pProg.done++; days.add(date); await inboxDel(it.id);
+    } catch (e) { pProg.bad++; err = e.message; if (/열쇠|설정|연결/.test(err)) break; }
+    photoBox();
+  }
+  const pr = pProg; pProg = null; pBusy = false;
+  addHist({ site, room: '사진', at: Date.now(), photo: true, n: pr.done, dup: pr.dup, bad: pr.bad, days: [...days].sort() });
+  if (err && pr.bad) alert(`사진 ${pr.bad}장을 못 올렸어요: ${err}\n받은 사진은 남겨 뒀어요 — 다시 현장을 누르면 이어서 올려요.`);
+  photoBox(); render(); loadPSites();
+}
+$('pickP').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; const now = Date.now(); for (const [i, f] of fs.entries()) await inboxPut({ id: now + '-p' + String(i).padStart(4, '0'), kind: 'photo', name: f.name, type: f.type, lm: f.lastModified || 0, blob: f, at: now + i }); photoBox(); };
+$('purl').value = pcfg.url || ''; $('pkey').value = pcfg.key || '';
+async function savePcfg(url, key) {
+  pcfg = { url: url.trim(), key: key.trim() }; LS.set('pcfg', pcfg); $('purl').value = pcfg.url; $('pkey').value = pcfg.key;
+  const c = $('pconn'); c.textContent = '확인 중…'; c.className = '';
+  try { await relay('ping'); c.textContent = '✓ 사진 창구에 연결됐어요. 이제 카톡에서 사진을 공유하면 돼요'; c.className = 'good'; loadPSites(); }
+  catch (e) { c.textContent = e.message; c.className = 'warn'; }
+  photoBox();
+}
+$('psave').onclick = () => savePcfg($('purl').value, $('pkey').value);
+// 웹앱에서 보낸 설정 링크 (…/#photo={url,key}) — 주소창의 열쇠는 바로 지움
+if (location.hash.startsWith('#photo=')) {
+  try { const v = JSON.parse(decodeURIComponent(location.hash.slice(7))); if (v.url && v.key) { $('setP').open = true; savePcfg(v.url, v.key); } } catch (e) {}
+  history.replaceState(null, '', location.pathname + location.search);
 }
 
 /* ---------- 설정 ---------- */
@@ -239,7 +353,7 @@ $('install').onclick = async () => { if (!promptEv) return; promptEv.prompt(); a
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 if (!cfg.owner || !cfg.token) $('setD').open = true;
 if (location.search.includes('shared')) history.replaceState(null, '', location.pathname);
-render(); processInbox(); loadDirs();
+render(); processInbox(); loadDirs(); loadPSites().then(photoBox);
 }
 </script>
 </body>

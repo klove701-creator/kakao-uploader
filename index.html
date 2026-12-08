@@ -173,7 +173,10 @@ async function processInbox() {
   if (busy) return; busy = true;
   try {
     const items = (await inboxAll()).filter(it => it.kind !== 'photo').sort((a, b) => a.at - b.at);
+    let junk = 0;
     for (const it of items) {
+      // 사진·동영상이 대화(글자)로 잘못 들어온 것 — GitHub에 올리지 않고 버림
+      if (it.kind === 'skip' || isBinary(it.text)) { await inboxDel(it.id); state.delete(it.id); if (asking === it.id) asking = null; junk++; continue; }
       if (!cfg.owner || !cfg.repo || !cfg.token) { state.set(it.id, { st: 'wait', msg: 'GitHub 연결 설정을 먼저 해주세요' }); $('setD').open = true; continue; }
       const room = roomOf(it.text);
       let site = it.site || (room && rooms[room]);
@@ -191,8 +194,15 @@ async function processInbox() {
         if (e.status === 401 || e.status === 404) $('setD').open = true;
       }
     }
+    if (junk) alert(`사진·동영상 ${junk}개가 카톡 대화 파일처럼 들어와서 올리지 않았어요.\n이 앱을 완전히 닫았다가 다시 연 뒤, 카톡에서 사진을 다시 공유해 주세요.\n(동영상은 아직 못 올려요)`);
   } finally { busy = false; render(); }
   photoBox();
+}
+function isBinary(t) {
+  const h = String(t || '').slice(0, 4000);
+  if (!h) return false;
+  if (/\u0000/.test(h) || /JFIF|Exif|ftyp|\u0089PNG|IHDR|WEBPVP/.test(h.slice(0, 80))) return true;
+  return (h.match(/\uFFFD/g) || []).length > h.length * 0.05;
 }
 function addHist(h) { hist.unshift(h); hist = hist.slice(0, 40); LS.set('hist', hist); }
 
@@ -350,7 +360,13 @@ let promptEv = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); promptEv = e; $('install').hidden = false; });
 $('install').onclick = async () => { if (!promptEv) return; promptEv.prompt(); await promptEv.userChoice; promptEv = null; $('install').hidden = true; };
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  // 새 버전이 나오면 바로 받기 (옛 버전이 사진을 대화로 잘못 받는 일이 없게)
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloaded && !busy && !pBusy) { reloaded = true; location.reload(); } });
+}
 if (!cfg.owner || !cfg.token) $('setD').open = true;
 if (location.search.includes('shared')) history.replaceState(null, '', location.pathname);
 render(); processInbox(); loadDirs(); loadPSites().then(photoBox);
